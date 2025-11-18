@@ -1,6 +1,10 @@
 import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import websocket from '@fastify/websocket';
 import { initDB } from './db';
 import { orderQueue } from './queue';
+import { orderRoutes } from './routes';
+import { orderEvents } from './events';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -9,34 +13,67 @@ const server = Fastify({
   logger: true
 });
 
-// Health Check Route
-server.get('/', async (request, reply) => {
-  return { status: 'ok', message: 'Order Execution Engine is running' };
+// 1. Register Plugins
+server.register(cors, { origin: '*' });
+server.register(websocket);
+
+// 2. Register API Routes
+server.register(orderRoutes, { prefix: '/api' });
+
+// 3. Register WebSocket Route
+server.register(async function (fastify) {
+  // @ts-ignore - Ignoring type check to handle the connection object dynamically
+  fastify.get('/ws/orders/:orderId', { websocket: true }, (connection: any, req) => {
+    const { orderId } = req.params as any;
+    
+    // --- FIX START ---
+    // Different versions of fastify-websocket handle the connection object differently.
+    // This line ensures we grab the actual socket object safely.
+    const socket = connection.socket || connection;
+    // --- FIX END ---
+
+    console.log(`🔌 Client connected to watch order: ${orderId}`);
+
+    const listener = (data: any) => {
+      // Only send if the connection is still OPEN (readyState === 1)
+      if (socket.readyState === 1) {
+        socket.send(JSON.stringify(data));
+      }
+    };
+
+    // Subscribe to events
+    orderEvents.on(`status:${orderId}`, listener);
+
+    // Cleanup on disconnect
+    socket.on('close', () => {
+      console.log(`🔌 Client disconnected: ${orderId}`);
+      orderEvents.removeListener(`status:${orderId}`, listener);
+    });
+
+    // Handle errors safely
+    socket.on('error', (err: any) => {
+      console.error(`⚠️ WebSocket error: ${err.message}`);
+    });
+  });
 });
 
 const start = async () => {
   try {
-    // 1. Initialize Database
     await initDB();
     
-    // 2. Start Server
-    // '0.0.0.0' is required for Docker/some environments to listen correctly
+    // Listen on all interfaces
     await server.listen({ port: Number(process.env.PORT) || 3000, host: '0.0.0.0' });
     console.log(`🚀 Server running on http://localhost:${process.env.PORT || 3000}`);
 
-    // 3. Graceful Shutdown Logic
-    // This ensures that if you stop the server (Ctrl+C), the queue closes safely
-    // preventing data corruption or "zombie" connections in Redis.
     const shutdown = async () => {
       console.log('\n🛑 Shutting down...');
       await server.close();
-      await orderQueue.close(); // Close connection to Redis
-      console.log('✅ Cleanup complete. Bye!');
+      await orderQueue.close();
       process.exit(0);
     };
 
-    process.on('SIGINT', shutdown);  // Handle Ctrl+C
-    process.on('SIGTERM', shutdown); // Handle Docker stop signals
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
 
   } catch (err) {
     server.log.error(err);
