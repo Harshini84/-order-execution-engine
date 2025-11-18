@@ -8,7 +8,7 @@ export class MockDexRouter {
 
   // 1. Get Quote from Raydium (Simulated)
   async getRaydiumQuote(tokenIn: string, tokenOut: string, amount: number): Promise<Quote> {
-    await sleep(500); // Small delay
+    await sleep(200); // Realistic network delay (200ms)
     const variance = 0.98 + Math.random() * 0.04; 
     return {
       price: this.basePrice * variance,
@@ -19,7 +19,7 @@ export class MockDexRouter {
 
   // 2. Get Quote from Meteora (Simulated)
   async getMeteoraQuote(tokenIn: string, tokenOut: string, amount: number): Promise<Quote> {
-    await sleep(500); // Small delay
+    await sleep(200); // Realistic network delay (200ms)
     const variance = 0.97 + Math.random() * 0.05;
     return {
       price: this.basePrice * variance,
@@ -30,11 +30,7 @@ export class MockDexRouter {
 
   // 3. Find Best Route
   async getBestQuote(tokenIn: string, tokenOut: string, amount: number): Promise<Quote> {
-    // --- TEST DELAY START ---
-    console.log("⏳ Simulating slow network (20 seconds)... Connect WebSocket now!");//Added delay for demo purposes
-    await sleep(20000); // Wait 20 seconds so you have time to connect!
-    // --- TEST DELAY END ---
-
+    // No artificial delay here for production/tests
     const [raydium, meteora] = await Promise.all([
       this.getRaydiumQuote(tokenIn, tokenOut, amount),
       this.getMeteoraQuote(tokenIn, tokenOut, amount)
@@ -42,21 +38,13 @@ export class MockDexRouter {
 
     console.log(`📊 Price Check: Raydium (${raydium.price.toFixed(2)}) vs Meteora (${meteora.price.toFixed(2)})`);
     
-    // Simple logic: Return the one with the higher price
     return raydium.price > meteora.price ? raydium : meteora;
   }
 
   // 4. Execute Transaction
   async executeSwap(venue: 'raydium' | 'meteora', order: Order): Promise<ExecutionResult> {
     console.log(`🔄 Executing on ${venue}...`);
-    await sleep(2000); // Simulate 2 second execution time
-
-    // 10% chance of failure (to test error handling if needed)
-    const isSuccess = Math.random() > 0.1; 
-
-    if (!isSuccess) {
-      // throw new Error("Slippage Tolerance Exceeded"); // Uncomment to test failure
-    }
+    await sleep(1000); // Realistic transaction time (1s)
 
     return {
       txHash: '5x' + Math.random().toString(36).substring(7) + '...sol',

@@ -25,12 +25,20 @@ export async function orderRoutes(fastify: FastifyInstance) {
         [orderId, tokenIn, tokenOut, amountIn]
       );
 
-      // 2. Add to Queue
+      // 2. Add to Queue with Retry Configuration (Requirement: Exponential back-off)
       await orderQueue.add('execute-order', {
         orderId,
         tokenIn,
         tokenOut,
         amountIn
+      }, {
+        attempts: 3, // Retry up to 3 times if it fails
+        backoff: {
+          type: 'exponential',
+          delay: 1000 // Start with 1s delay (1s -> 2s -> 4s)
+        },
+        removeOnComplete: true, // Keep Redis memory clean
+        removeOnFail: false // Keep failed jobs for inspection
       });
 
       // 3. Return success with WebSocket URL
